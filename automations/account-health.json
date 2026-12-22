@@ -1,0 +1,260 @@
+{
+  "name": "AI Marketing Hub · Account Health Monitoring",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Account Health Monitoring\nEvery hour: checks social and ad account access, updates token status and warns owners/admins in the app before tokens expire. Optionally emails the alerts. Reconnecting is always done by a person through Meta's official login.\n\n**Setup:** the n8n container needs `AIMH_API_BASE_URL` (e.g. http://host.docker.internal:3000/api/v1) and `AIMH_API_KEY` (= `AUTOMATION_API_KEY` from the app's .env). No database credentials or Meta tokens are used here: the app does the work and keeps every safety rule. Turning the workflow off in the app's Automations page makes runs skip.",
+        "height": 300,
+        "width": 460
+      },
+      "id": "39d48a32-2468-5f04-a23b-b2f692a53b0d",
+      "name": "About this workflow",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        -280
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 1
+            }
+          ]
+        }
+      },
+      "id": "bbdc5244-0e55-5dd3-a01a-f94244bc628a",
+      "name": "Every hour",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.AIMH_API_BASE_URL }}/automation/workflows/account-health/run",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.AIMH_API_KEY }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 90000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{}"
+      },
+      "id": "b20494f5-787a-5fb0-b842-61d66d5ce760",
+      "name": "Run in AI Marketing Hub",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        60
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "6042077f-adca-59ed-b0e9-aee51cae8b1a",
+              "leftValue": "={{ $json.failed }}",
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              },
+              "rightValue": 0
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "be4b9358-76a2-5bd1-a2e6-8110f3607705",
+      "name": "Any workspace failed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        480,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "errorMessage": "={{ 'account-health: ' + $json.failed + ' workspace(s) failed. See Automations → Run history in the app.' }}"
+      },
+      "id": "3f27c025-a7f2-50e5-b884-3c5bad0fb996",
+      "name": "Mark execution as failed",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        720,
+        -20
+      ]
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "results",
+        "options": {}
+      },
+      "id": "866a81f6-c768-5bb4-b960-7073add9fcd8",
+      "name": "One item per workspace",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        720,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "3189010d-d790-53f8-af0e-2ef5ae9391fa",
+              "leftValue": "={{ ($json.data && $json.data.alerts || []).length }}",
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              },
+              "rightValue": 0
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "96e83d41-0926-5162-bbb0-2274835c677b",
+      "name": "Accounts need attention?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        960,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $env.AIMH_NOTIFY_FROM || 'marketing-hub@localhost' }}",
+        "toEmail": "={{ $env.AIMH_NOTIFY_TO || 'team@example.com' }}",
+        "subject": "={{ ($json.data.alerts.length) + ' account(s) need attention' }}",
+        "emailFormat": "text",
+        "text": "={{ $json.data.alerts.map(a => '• ' + a.name + ' (' + (a.kind === 'ads' ? 'ad account' : 'social account') + '): ' + a.message).join('\\n') }}\n\nReconnect them in the app: Social Accounts or Ad Campaigns.",
+        "options": {}
+      },
+      "id": "fbe3b86f-0eef-55f4-8b15-9656fce2cb03",
+      "name": "Email the alert",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1200,
+        140
+      ],
+      "disabled": true,
+      "notes": "Disabled until you add SMTP credentials (any free SMTP works). Enable the node, pick the credential, and set AIMH_NOTIFY_TO / AIMH_NOTIFY_FROM if you like."
+    }
+  ],
+  "connections": {
+    "Every hour": {
+      "main": [
+        [
+          {
+            "node": "Run in AI Marketing Hub",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run in AI Marketing Hub": {
+      "main": [
+        [
+          {
+            "node": "Any workspace failed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Any workspace failed?": {
+      "main": [
+        [
+          {
+            "node": "Mark execution as failed",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "One item per workspace",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "One item per workspace": {
+      "main": [
+        [
+          {
+            "node": "Accounts need attention?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Accounts need attention?": {
+      "main": [
+        [
+          {
+            "node": "Email the alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "timezone": "Asia/Karachi"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "aimhWorkflowKey": "account-health"
+  },
+  "tags": [],
+  "versionId": "f22319a8-a4d1-540e-bd7c-55c28567af6e"
+}

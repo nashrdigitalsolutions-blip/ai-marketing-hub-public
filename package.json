@@ -1,0 +1,44 @@
+{
+  "name": "social-ai-platform",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AI Marketing Hub \u2014 multi-brand social media automation platform (zero-budget, local-first).",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=20.11"
+  },
+  "scripts": {
+    "dev": "npm run dev -w @aimh/web",
+    "build": "npm run db:generate && npm run build -w @aimh/web",
+    "start": "npm run start -w @aimh/web",
+    "worker": "npm run start -w @aimh/worker",
+    "worker:once": "npm run once -w @aimh/worker",
+    "setup": "npm run db:generate && npm run db:deploy && npm run db:seed",
+    "db:generate": "npm run generate -w @aimh/database",
+    "db:migrate": "npm run migrate:dev -w @aimh/database",
+    "db:deploy": "npm run migrate:deploy -w @aimh/database",
+    "db:seed": "npm run seed -w @aimh/database",
+    "db:seed:fresh": "npm run seed:fresh -w @aimh/database",
+    "db:reset": "npm run reset -w @aimh/database",
+    "db:studio": "npm run studio -w @aimh/database",
+    "typecheck": "npm run typecheck --workspaces --if-present && tsc -p e2e/tsconfig.json",
+    "lint": "npm run lint -w @aimh/web",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "docker:up": "docker compose -f infrastructure/docker-compose.yml up -d",
+    "docker:down": "docker compose -f infrastructure/docker-compose.yml down",
+    "check:prod": "node scripts/check-production.mjs",
+    "test:e2e": "playwright test --trace off",
+    "db:backup": "node scripts/db-backup.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.63.0",
+    "@types/node": "^22.10.0",
+    "dotenv": "^17.2.3",
+    "typescript": "^5.7.2",
+    "vitest": "^3.2.4"
+  }
+}

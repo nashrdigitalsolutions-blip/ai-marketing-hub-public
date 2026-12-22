@@ -1,0 +1,20 @@
+{
+  "name": "@aimh/worker",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Background scheduler: publishes scheduled posts when they are due.",
+  "scripts": {
+    "start": "dotenv -e ../../.env -- tsx src/index.ts",
+    "once": "dotenv -e ../../.env -- tsx src/index.ts --once",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@aimh/ai": "*",
+    "@aimh/analytics": "*",
+    "@aimh/database": "*",
+    "@aimh/inbox": "*",
+    "@aimh/publisher": "*",
+    "dotenv-cli": "^8.0.0",
+    "tsx": "^4.19.2"
+  }
+}

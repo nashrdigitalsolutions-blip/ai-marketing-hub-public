@@ -1,0 +1,165 @@
+{
+  "name": "AI Marketing Hub · AI Lead Qualification & CRM Updates",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## AI Lead Qualification & CRM Updates\nEvery 10 minutes: qualifies new conversations, captures and scores leads and updates the CRM. It only reads conversations customers started — no bulk or unsolicited messages.\n\n**Setup:** the n8n container needs `AIMH_API_BASE_URL` (e.g. http://host.docker.internal:3000/api/v1) and `AIMH_API_KEY` (= `AUTOMATION_API_KEY` from the app's .env). No database credentials or Meta tokens are used here: the app does the work and keeps every safety rule. Turning the workflow off in the app's Automations page makes runs skip.",
+        "height": 300,
+        "width": 460
+      },
+      "id": "e3b4c37e-48a2-5680-bee9-ccd9fb7af351",
+      "name": "About this workflow",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        -280
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 10
+            }
+          ]
+        }
+      },
+      "id": "3f183824-a8fb-5701-bfc6-c2e8a8092449",
+      "name": "Every 10 minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.AIMH_API_BASE_URL }}/automation/workflows/lead-generation/run",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.AIMH_API_KEY }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 90000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{}"
+      },
+      "id": "6da50caf-e092-5b14-8612-82ff362acc61",
+      "name": "Run in AI Marketing Hub",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        60
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "b12ca6e4-1fd7-5388-b492-2da512a3c184",
+              "leftValue": "={{ $json.failed }}",
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              },
+              "rightValue": 0
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "bea9d2dd-b88e-57d7-9c3e-5ca58ffa21fe",
+      "name": "Any workspace failed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        480,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "errorMessage": "={{ 'lead-generation: ' + $json.failed + ' workspace(s) failed. See Automations → Run history in the app.' }}"
+      },
+      "id": "661f8bf2-2fb9-5248-9480-66d45eebd71e",
+      "name": "Mark execution as failed",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        720,
+        -20
+      ]
+    }
+  ],
+  "connections": {
+    "Every 10 minutes": {
+      "main": [
+        [
+          {
+            "node": "Run in AI Marketing Hub",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run in AI Marketing Hub": {
+      "main": [
+        [
+          {
+            "node": "Any workspace failed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Any workspace failed?": {
+      "main": [
+        [
+          {
+            "node": "Mark execution as failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "timezone": "Asia/Karachi"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "aimhWorkflowKey": "lead-generation"
+  },
+  "tags": [],
+  "versionId": "6bd29469-8577-5335-9eb3-dffb0d62c441"
+}

@@ -1,0 +1,165 @@
+{
+  "name": "AI Marketing Hub · Automated Content Creation & Scheduling",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Automated Content Creation & Scheduling\nEvery 5 minutes: publishes approved posts whose scheduled time has come (Instagram + Facebook via the official Graph API, or simulated in mock mode). Content is created and approved in Content Studio; this workflow never approves anything.\n\n**Setup:** the n8n container needs `AIMH_API_BASE_URL` (e.g. http://host.docker.internal:3000/api/v1) and `AIMH_API_KEY` (= `AUTOMATION_API_KEY` from the app's .env). No database credentials or Meta tokens are used here: the app does the work and keeps every safety rule. Turning the workflow off in the app's Automations page makes runs skip.",
+        "height": 300,
+        "width": 460
+      },
+      "id": "6eb47dc1-4f21-571c-96ef-0c036bf29b8a",
+      "name": "About this workflow",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        -280
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 5
+            }
+          ]
+        }
+      },
+      "id": "100d8ade-dfb1-5809-af23-425c7f19b09d",
+      "name": "Every 5 minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.AIMH_API_BASE_URL }}/automation/workflows/content-publishing/run",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.AIMH_API_KEY }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 90000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{}"
+      },
+      "id": "dc4f5db2-569d-5568-b3a2-3c210879e18b",
+      "name": "Run in AI Marketing Hub",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        60
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "e1bef8eb-7449-591b-933d-f5dabc167dda",
+              "leftValue": "={{ $json.failed }}",
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              },
+              "rightValue": 0
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "599b3240-1634-58c1-a9d4-08efe9c547da",
+      "name": "Any workspace failed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        480,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "errorMessage": "={{ 'content-publishing: ' + $json.failed + ' workspace(s) failed. See Automations → Run history in the app.' }}"
+      },
+      "id": "6e7c0744-7d83-5f2c-b5eb-a1299451dec2",
+      "name": "Mark execution as failed",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        720,
+        -20
+      ]
+    }
+  ],
+  "connections": {
+    "Every 5 minutes": {
+      "main": [
+        [
+          {
+            "node": "Run in AI Marketing Hub",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run in AI Marketing Hub": {
+      "main": [
+        [
+          {
+            "node": "Any workspace failed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Any workspace failed?": {
+      "main": [
+        [
+          {
+            "node": "Mark execution as failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "timezone": "Asia/Karachi"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "aimhWorkflowKey": "content-publishing"
+  },
+  "tags": [],
+  "versionId": "d551ed8d-d16f-5cc9-9ccf-de32b29f6e6f"
+}

@@ -1,0 +1,1122 @@
+// AI Marketing Hub — database schema
+// Tenant isolation: every tenant-owned row carries `organization_id`.
+// All application queries are scoped by organization in the data-access layer,
+// and Row Level Security is enabled on every table (see migrations).
+
+generator client {
+  provider      = "prisma-client-js"
+  // "native" for local dev (Windows/macOS/Linux); rhel-openssl-3.0.x for Vercel.
+  binaryTargets = ["native", "rhel-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ───────────────────────────── Enums ─────────────────────────────
+
+enum UserRole {
+  OWNER
+  ADMIN
+  MANAGER
+  AGENT
+  VIEWER
+}
+
+enum UserStatus {
+  ACTIVE
+  INVITED
+  DISABLED
+}
+
+enum Platform {
+  INSTAGRAM
+  FACEBOOK
+}
+
+enum ConnectionStatus {
+  CONNECTED
+  EXPIRED
+  DISCONNECTED
+  ERROR
+}
+
+enum TokenStatus {
+  VALID
+  EXPIRING
+  EXPIRED
+  MISSING
+}
+
+enum ContentType {
+  POST
+  REEL
+  CAROUSEL
+  STORY
+}
+
+enum PostStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  SCHEDULED
+  PUBLISHING
+  PUBLISHED
+  FAILED
+  REJECTED
+}
+
+enum PublicationStatus {
+  PENDING
+  PUBLISHING
+  PUBLISHED
+  FAILED
+  CANCELLED
+}
+
+enum ConsentStatus {
+  UNKNOWN
+  GRANTED
+  DENIED
+  WITHDRAWN
+}
+
+enum ConversationChannel {
+  INSTAGRAM_DM
+  MESSENGER
+  FACEBOOK_COMMENT
+  INSTAGRAM_COMMENT
+}
+
+enum ConversationMode {
+  AI
+  HUMAN
+}
+
+enum ConversationStatus {
+  OPEN
+  PENDING
+  ESCALATED
+  RESOLVED
+}
+
+enum MessageDirection {
+  INBOUND
+  OUTBOUND
+}
+
+enum SenderType {
+  CUSTOMER
+  AI
+  HUMAN
+  SYSTEM
+}
+
+enum MessageStatus {
+  RECEIVED
+  DRAFT
+  PENDING_APPROVAL
+  SENT
+  FAILED
+  DISCARDED
+}
+
+enum LeadSource {
+  INSTAGRAM_DM
+  MESSENGER
+  COMMENT
+  AD
+  WEBSITE
+  MANUAL
+}
+
+enum LeadStatus {
+  NEW
+  CONTACTED
+  QUALIFIED
+  PROPOSAL
+  WON
+  LOST
+}
+
+enum LeadCategory {
+  HOT
+  WARM
+  COLD
+}
+
+enum OpportunityStage {
+  DISCOVERY
+  PROPOSAL
+  NEGOTIATION
+  WON
+  LOST
+}
+
+enum LeadActivityType {
+  CREATED
+  NOTE
+  STATUS_CHANGE
+  SCORE_CHANGE
+  ASSIGNMENT
+  AI_UPDATE
+  MESSAGE
+  TASK
+  OPPORTUNITY
+}
+
+enum TaskStatus {
+  OPEN
+  DONE
+  CANCELLED
+}
+
+enum CampaignStatus {
+  DRAFT
+  PENDING_APPROVAL
+  ACTIVE
+  PAUSED
+  COMPLETED
+  ARCHIVED
+}
+
+enum ApprovalType {
+  CONTENT_PUBLISH
+  AI_REPLY
+  SALES_OFFER
+  AD_CAMPAIGN
+  BUDGET_CHANGE
+  CUSTOMER_ACTION
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  EXECUTED
+  FAILED
+  EXPIRED
+}
+
+enum RiskLevel {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+enum ReportPeriod {
+  DAILY
+  WEEKLY
+  MONTHLY
+}
+
+enum WorkflowTrigger {
+  WEBHOOK
+  SCHEDULE
+  EVENT
+}
+
+enum RunStatus {
+  SUCCESS
+  FAILED
+  RUNNING
+  SKIPPED
+}
+
+enum AgentType {
+  CONTENT
+  SUPPORT
+  SALES
+  LEAD
+  COMMENT
+  ADS
+  ANALYTICS
+}
+
+enum AiProvider {
+  OLLAMA
+  MOCK
+}
+
+enum KnowledgeType {
+  FAQ
+  POLICY
+  PRODUCT_INFO
+  VOICE_GUIDE
+  OTHER
+}
+
+// ───────────────────────────── Tenancy & identity ─────────────────────────────
+
+model Organization {
+  id                String   @id @default(cuid())
+  name              String
+  slug              String   @unique
+  timezone          String   @default("Asia/Karachi")
+  currency          String   @default("PKR")
+  // Hard ceiling for any AI-recommended daily ad spend (in `currency`)
+  adSpendDailyLimit Decimal  @default(0) @map("ad_spend_daily_limit") @db.Decimal(12, 2)
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  users               User[]
+  brands              Brand[]
+  socialAccounts      SocialAccount[]
+  products            Product[]
+  posts               Post[]
+  postPublications    PostPublication[]
+  customers           Customer[]
+  conversations       Conversation[]
+  messages            Message[]
+  leads               Lead[]
+  leadActivities      LeadActivity[]
+  tasks               Task[]
+  notifications       Notification[]
+  salesOpportunities  SalesOpportunity[]
+  campaigns           Campaign[]
+  adAccounts          AdAccount[]
+  adMetrics           AdMetric[]
+  approvals           Approval[]
+  automationWorkflows AutomationWorkflow[]
+  automationLogs      AutomationLog[]
+  marketingReports    MarketingReport[]
+  aiAgentSettings     AiAgentSetting[]
+  brandKnowledge      BrandKnowledge[]
+  auditLogs           AuditLog[]
+  productInventory    ProductInventory[]
+
+  @@map("organizations")
+}
+
+model User {
+  id               String     @id @default(cuid())
+  organizationId   String     @map("organization_id")
+  email            String     @unique
+  name             String
+  passwordHash     String     @map("password_hash")
+  role             UserRole   @default(VIEWER)
+  status           UserStatus @default(ACTIVE)
+  failedLoginCount Int        @default(0) @map("failed_login_count")
+  lockedUntil      DateTime?  @map("locked_until")
+  lastLoginAt      DateTime?  @map("last_login_at")
+  createdAt        DateTime   @default(now()) @map("created_at")
+  updatedAt        DateTime   @updatedAt @map("updated_at")
+
+  organization          Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  sessions              Session[]
+  postsCreated          Post[]             @relation("PostCreatedBy")
+  assignedConversations Conversation[]     @relation("ConversationAssignee")
+  assignedLeads         Lead[]             @relation("LeadAssignee")
+  leadActivities        LeadActivity[]
+  assignedTasks         Task[]             @relation("TaskAssignee")
+  createdTasks          Task[]             @relation("TaskCreator")
+  notifications         Notification[]
+  ownedOpportunities    SalesOpportunity[] @relation("OpportunityOwner")
+  approvalsRequested    Approval[]         @relation("ApprovalRequester")
+  approvalsDecided      Approval[]         @relation("ApprovalDecider")
+  auditLogs             AuditLog[]
+
+  @@index([organizationId])
+  @@map("users")
+}
+
+/// Server-side sessions. Only a SHA-256 hash of the session token is stored;
+/// the raw token lives exclusively in an httpOnly cookie.
+model Session {
+  id         String   @id @default(cuid())
+  userId     String   @map("user_id")
+  tokenHash  String   @unique @map("token_hash")
+  expiresAt  DateTime @map("expires_at")
+  ipAddress  String?  @map("ip_address")
+  userAgent  String?  @map("user_agent")
+  lastSeenAt DateTime @default(now()) @map("last_seen_at")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+// ───────────────────────────── Brands & social accounts ─────────────────────────────
+
+model Brand {
+  id              String   @id @default(cuid())
+  organizationId  String   @map("organization_id")
+  name            String
+  slug            String
+  logoUrl         String?  @map("logo_url")
+  website         String?
+  description     String?
+  industry        String?
+  primaryColor    String   @default("#4F46E5") @map("primary_color")
+  secondaryColor  String   @default("#0F172A") @map("secondary_color")
+  accentColor     String   @default("#22D3EE") @map("accent_color")
+  voice           String?
+  targetAudience  String?  @map("target_audience")
+  shippingPolicy  String?  @map("shipping_policy")
+  returnPolicy    String?  @map("return_policy")
+  contactEmail    String?  @map("contact_email")
+  contactPhone    String?  @map("contact_phone")
+  address         String?
+  defaultLanguage String   @default("en") @map("default_language")
+  isActive        Boolean  @default(true) @map("is_active")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  organization       Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  socialAccounts     SocialAccount[]
+  products           Product[]
+  posts              Post[]
+  customers          Customer[]
+  conversations      Conversation[]
+  leads              Lead[]
+  tasks              Task[]
+  salesOpportunities SalesOpportunity[]
+  campaigns          Campaign[]
+  adAccounts         AdAccount[]
+  approvals          Approval[]
+  marketingReports   MarketingReport[]
+  aiAgentSettings    AiAgentSetting[]
+  knowledge          BrandKnowledge[]
+
+  @@unique([organizationId, slug])
+  @@index([organizationId])
+  @@map("brands")
+}
+
+model SocialAccount {
+  id                   String           @id @default(cuid())
+  organizationId       String           @map("organization_id")
+  brandId              String           @map("brand_id")
+  platform             Platform
+  externalId           String           @map("external_id")
+  name                 String
+  username             String?
+  avatarUrl            String?          @map("avatar_url")
+  status               ConnectionStatus @default(CONNECTED)
+  tokenStatus          TokenStatus      @default(MISSING) @map("token_status")
+  /// AES-256-GCM encrypted page/user access token. Never sent to the browser.
+  accessTokenEncrypted String?          @map("access_token_encrypted")
+  tokenExpiresAt       DateTime?        @map("token_expires_at")
+  scopes               String[]         @default([])
+  followers            Int              @default(0)
+  isMock               Boolean          @default(false) @map("is_mock")
+  /// For Instagram accounts: the Facebook Page they are linked to (its token is used for API calls).
+  parentExternalId     String?          @map("parent_external_id")
+  /// Included in the default selection when publishing to multiple accounts.
+  publishEnabled       Boolean          @default(true) @map("publish_enabled")
+  tokenCheckedAt       DateTime?        @map("token_checked_at")
+  lastSyncedAt         DateTime?        @map("last_synced_at")
+  lastError            String?          @map("last_error")
+  createdAt            DateTime         @default(now()) @map("created_at")
+  updatedAt            DateTime         @updatedAt @map("updated_at")
+
+  organization  Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  brand         Brand             @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  publications  PostPublication[]
+  conversations Conversation[]
+  leads         Lead[]
+  approvals     Approval[]
+
+  @@unique([organizationId, platform, externalId])
+  @@index([organizationId, brandId])
+  @@index([status])
+  @@map("social_accounts")
+}
+
+// ───────────────────────────── Products ─────────────────────────────
+
+model Product {
+  id             String   @id @default(cuid())
+  organizationId String   @map("organization_id")
+  brandId        String   @map("brand_id")
+  name           String
+  sku            String
+  description    String?
+  price          Decimal  @db.Decimal(12, 2)
+  currency       String   @default("PKR")
+  productUrl     String?  @map("product_url")
+  imageUrl       String?  @map("image_url")
+  isActive       Boolean  @default(true) @map("is_active")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  organization  Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  brand         Brand              @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  inventory     ProductInventory[]
+  posts         Post[]
+  opportunities SalesOpportunity[]
+
+  @@unique([brandId, sku])
+  @@index([organizationId, brandId])
+  @@map("products")
+}
+
+model ProductInventory {
+  id                String   @id @default(cuid())
+  organizationId    String   @map("organization_id")
+  productId         String   @map("product_id")
+  location          String   @default("main")
+  quantity          Int      @default(0)
+  lowStockThreshold Int      @default(5) @map("low_stock_threshold")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+  createdAt         DateTime @default(now()) @map("created_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  product      Product      @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([productId, location])
+  @@index([organizationId])
+  @@map("product_inventory")
+}
+
+// ───────────────────────────── Content ─────────────────────────────
+
+model Post {
+  id                String      @id @default(cuid())
+  organizationId    String      @map("organization_id")
+  brandId           String      @map("brand_id")
+  productId         String?     @map("product_id")
+  createdById       String?     @map("created_by_id")
+  title             String
+  contentType       ContentType @default(POST) @map("content_type")
+  caption           String
+  hashtags          String[]    @default([])
+  mediaUrls         String[]    @default([]) @map("media_urls")
+  language          String      @default("en")
+  tone              String?
+  objective         String?
+  status            PostStatus  @default(DRAFT)
+  scheduledAt       DateTime?   @map("scheduled_at")
+  aiGenerated       Boolean     @default(false) @map("ai_generated")
+  /// The AI output came from the mock provider (simulated), not a real model.
+  aiSimulated       Boolean     @default(false) @map("ai_simulated")
+  aiModel           String?     @map("ai_model")
+  /// Grounding/safety warnings found in the content (e.g. a price not in the catalogue).
+  aiWarnings        String[]    @default([]) @map("ai_warnings")
+  cta               String?
+  targetAudience    String?     @map("target_audience")
+  /// Optional per-platform caption overrides: { "INSTAGRAM": "...", "FACEBOOK": "..." }.
+  platformCaptions  Json        @default("{}") @map("platform_captions")
+  /// Structured extras: carousel slides, reel script, ideas, product description.
+  extras            Json        @default("{}")
+  approvedAt        DateTime?   @map("approved_at")
+  /// Occurrences created from one recurring schedule share this id.
+  recurrenceGroupId String?     @map("recurrence_group_id")
+  recurrenceRule    String?     @map("recurrence_rule")
+  createdAt         DateTime    @default(now()) @map("created_at")
+  updatedAt         DateTime    @updatedAt @map("updated_at")
+
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  brand        Brand             @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  product      Product?          @relation(fields: [productId], references: [id], onDelete: SetNull)
+  createdBy    User?             @relation("PostCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  publications PostPublication[]
+
+  @@index([organizationId, brandId, status])
+  @@index([scheduledAt])
+  @@index([organizationId, scheduledAt])
+  @@index([recurrenceGroupId])
+  @@map("posts")
+}
+
+/// One row per (post, social account). The unique constraint plus the
+/// idempotency key prevent duplicate publishing.
+model PostPublication {
+  id               String            @id @default(cuid())
+  organizationId   String            @map("organization_id")
+  postId           String            @map("post_id")
+  socialAccountId  String            @map("social_account_id")
+  status           PublicationStatus @default(PENDING)
+  scheduledAt      DateTime?         @map("scheduled_at")
+  publishedAt      DateTime?         @map("published_at")
+  externalPostId   String?           @map("external_post_id")
+  permalink        String?
+  idempotencyKey   String            @unique @map("idempotency_key")
+  attempts         Int               @default(0)
+  nextAttemptAt    DateTime?         @map("next_attempt_at")
+  lastError        String?           @map("last_error")
+  /// Set when a worker claims the row; a stale lock means the outcome is unknown.
+  lockedAt         DateTime?         @map("locked_at")
+  /// Instagram media container already created for this publication (reused on retry).
+  mediaContainerId String?           @map("media_container_id")
+  isMock           Boolean           @default(false) @map("is_mock")
+  reach            Int               @default(0)
+  impressions      Int               @default(0)
+  likes            Int               @default(0)
+  comments         Int               @default(0)
+  shares           Int               @default(0)
+  saves            Int               @default(0)
+  createdAt        DateTime          @default(now()) @map("created_at")
+  updatedAt        DateTime          @updatedAt @map("updated_at")
+
+  organization  Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  post          Post          @relation(fields: [postId], references: [id], onDelete: Cascade)
+  socialAccount SocialAccount @relation(fields: [socialAccountId], references: [id], onDelete: Cascade)
+
+  @@unique([postId, socialAccountId])
+  @@index([organizationId, status])
+  @@index([status, scheduledAt])
+  @@index([publishedAt])
+  @@map("post_publications")
+}
+
+// ───────────────────────────── Inbox ─────────────────────────────
+
+model Customer {
+  id             String        @id @default(cuid())
+  organizationId String        @map("organization_id")
+  brandId        String        @map("brand_id")
+  platform       Platform
+  externalId     String        @map("external_id")
+  name           String?
+  username       String?
+  email          String?
+  phone          String?
+  avatarUrl      String?       @map("avatar_url")
+  consentStatus  ConsentStatus @default(UNKNOWN) @map("consent_status")
+  tags           String[]      @default([])
+  notes          String?
+  isMock         Boolean       @default(false) @map("is_mock")
+  createdAt      DateTime      @default(now()) @map("created_at")
+  updatedAt      DateTime      @updatedAt @map("updated_at")
+
+  organization  Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  brand         Brand          @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  conversations Conversation[]
+  leads         Lead[]
+
+  @@unique([brandId, platform, externalId])
+  @@index([organizationId])
+  @@map("customers")
+}
+
+model Conversation {
+  id               String              @id @default(cuid())
+  organizationId   String              @map("organization_id")
+  brandId          String              @map("brand_id")
+  socialAccountId  String              @map("social_account_id")
+  customerId       String              @map("customer_id")
+  assignedToId     String?             @map("assigned_to_id")
+  channel          ConversationChannel
+  externalThreadId String              @map("external_thread_id")
+  mode             ConversationMode    @default(AI)
+  status           ConversationStatus  @default(OPEN)
+  priority         Int                 @default(0)
+  subject          String?
+  lastMessageAt    DateTime            @default(now()) @map("last_message_at")
+  /// Last inbound customer message — used to respect the 24h messaging window.
+  lastInboundAt    DateTime?           @map("last_inbound_at")
+  unreadCount      Int                 @default(0) @map("unread_count")
+  /// Latest detected intent of the customer (price_inquiry, complaint, ...).
+  lastIntent       String?             @map("last_intent")
+  /// Why the conversation was handed to a human.
+  escalationReason String?             @map("escalation_reason")
+  /// Comments: the post or media the comment belongs to.
+  externalPostId   String?             @map("external_post_id")
+  isMock           Boolean             @default(false) @map("is_mock")
+  createdAt        DateTime            @default(now()) @map("created_at")
+  updatedAt        DateTime            @updatedAt @map("updated_at")
+
+  organization  Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  brand         Brand         @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  socialAccount SocialAccount @relation(fields: [socialAccountId], references: [id], onDelete: Cascade)
+  customer      Customer      @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  assignedTo    User?         @relation("ConversationAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  messages      Message[]
+  leads         Lead[]
+
+  @@unique([socialAccountId, externalThreadId])
+  @@index([organizationId, brandId, status])
+  @@index([lastMessageAt])
+  @@map("conversations")
+}
+
+model Message {
+  id                String           @id @default(cuid())
+  organizationId    String           @map("organization_id")
+  conversationId    String           @map("conversation_id")
+  direction         MessageDirection
+  senderType        SenderType       @map("sender_type")
+  content           String
+  externalMessageId String?          @unique @map("external_message_id")
+  intent            String?
+  sentiment         String?
+  aiConfidence      Float?           @map("ai_confidence")
+  status            MessageStatus    @default(RECEIVED)
+  sentAt            DateTime?        @map("sent_at")
+  /// Short explanation of why the AI replied, asked for approval or escalated.
+  aiReasoning       String?          @map("ai_reasoning")
+  /// True when the reply came from the simulated generator, not a real model.
+  aiSimulated       Boolean          @default(false) @map("ai_simulated")
+  /// Problems found in an AI draft (unsupported claims, injection attempts...).
+  aiFlags           String[]         @default([]) @map("ai_flags")
+  /// Inbound only: when the support agent finished with this message.
+  processedAt       DateTime?        @map("processed_at")
+  sentById          String?          @map("sent_by_id")
+  sendError         String?          @map("send_error")
+  sendAttempts      Int              @default(0) @map("send_attempts")
+  /// Comments only: hidden from the public through Meta's moderation API.
+  isHidden          Boolean          @default(false) @map("is_hidden")
+  hiddenAt          DateTime?        @map("hidden_at")
+  /// "AI" when the comment agent hid it as spam, otherwise the user id.
+  hiddenBy          String?          @map("hidden_by")
+  /// Comments only: the one private reply Meta allows per comment (sent by a person).
+  privateReplyAt    DateTime?        @map("private_reply_at")
+  privateReplyById  String?          @map("private_reply_by_id")
+  createdAt         DateTime         @default(now()) @map("created_at")
+  updatedAt         DateTime         @default(now()) @updatedAt @map("updated_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+  @@index([organizationId])
+  @@index([direction, processedAt])
+  @@map("messages")
+}
+
+// ───────────────────────────── CRM & sales ─────────────────────────────
+
+model Lead {
+  id                String        @id @default(cuid())
+  organizationId    String        @map("organization_id")
+  brandId           String        @map("brand_id")
+  socialAccountId   String?       @map("social_account_id")
+  customerId        String?       @map("customer_id")
+  assignedToId      String?       @map("assigned_to_id")
+  name              String
+  email             String?
+  phone             String?
+  source            LeadSource    @default(MANUAL)
+  productInterest   String?       @map("product_interest")
+  budget            String?
+  purchaseTimeframe String?       @map("purchase_timeframe")
+  score             Int           @default(0)
+  status            LeadStatus    @default(NEW)
+  category          LeadCategory  @default(COLD)
+  consentStatus     ConsentStatus @default(UNKNOWN) @map("consent_status")
+  notes             String?
+  lastInteractionAt DateTime?     @map("last_interaction_at")
+  nextFollowUpAt    DateTime?     @map("next_follow_up_at")
+  conversationId    String?       @map("conversation_id")
+  /// Points per scoring signal, so the score can be explained.
+  scoreBreakdown    Json?         @map("score_breakdown")
+  /// What the lead agent has seen (intents, message count, quantity…).
+  signals           Json?
+  scoredAt          DateTime?     @map("scored_at")
+  lostReason        String?       @map("lost_reason")
+  closedAt          DateTime?     @map("closed_at")
+  isMock            Boolean       @default(false) @map("is_mock")
+  createdAt         DateTime      @default(now()) @map("created_at")
+  updatedAt         DateTime      @updatedAt @map("updated_at")
+
+  organization  Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  brand         Brand              @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  socialAccount SocialAccount?     @relation(fields: [socialAccountId], references: [id], onDelete: SetNull)
+  customer      Customer?          @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  assignedTo    User?              @relation("LeadAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  conversation  Conversation?      @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  opportunities SalesOpportunity[]
+  activities    LeadActivity[]
+  tasks         Task[]
+
+  @@index([organizationId, brandId, status])
+  @@index([customerId])
+  @@index([organizationId, score])
+  @@index([category])
+  @@index([nextFollowUpAt])
+  @@map("leads")
+}
+
+model SalesOpportunity {
+  id                String           @id @default(cuid())
+  organizationId    String           @map("organization_id")
+  brandId           String           @map("brand_id")
+  leadId            String           @map("lead_id")
+  productId         String?          @map("product_id")
+  ownerId           String?          @map("owner_id")
+  title             String
+  value             Decimal          @db.Decimal(12, 2)
+  currency          String           @default("PKR")
+  stage             OpportunityStage @default(DISCOVERY)
+  probability       Int              @default(10)
+  checkoutUrl       String?          @map("checkout_url")
+  expectedCloseDate DateTime?        @map("expected_close_date")
+  closedAt          DateTime?        @map("closed_at")
+  createdAt         DateTime         @default(now()) @map("created_at")
+  updatedAt         DateTime         @updatedAt @map("updated_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  brand        Brand        @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  lead         Lead         @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  product      Product?     @relation(fields: [productId], references: [id], onDelete: SetNull)
+  owner        User?        @relation("OpportunityOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, brandId, stage])
+  @@map("sales_opportunities")
+}
+
+/// Timeline of everything that happened to a lead (people, AI and automations).
+model LeadActivity {
+  id             String           @id @default(cuid())
+  organizationId String           @map("organization_id")
+  leadId         String           @map("lead_id")
+  type           LeadActivityType
+  /// USER, AI or SYSTEM
+  actorType      String           @default("USER") @map("actor_type")
+  actorId        String?          @map("actor_id")
+  summary        String
+  data           Json?
+  createdAt      DateTime         @default(now()) @map("created_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  lead         Lead         @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  actor        User?        @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([leadId, createdAt])
+  @@index([organizationId])
+  @@map("lead_activities")
+}
+
+/// Follow-up tasks for the sales team, created by people, the lead agent or automations.
+model Task {
+  id             String     @id @default(cuid())
+  organizationId String     @map("organization_id")
+  brandId        String     @map("brand_id")
+  leadId         String?    @map("lead_id")
+  assignedToId   String?    @map("assigned_to_id")
+  createdById    String?    @map("created_by_id")
+  title          String
+  notes          String?
+  dueAt          DateTime   @map("due_at")
+  status         TaskStatus @default(OPEN)
+  priority       Int        @default(1)
+  /// MANUAL, AI or AUTOMATION
+  source         String     @default("MANUAL")
+  completedAt    DateTime?  @map("completed_at")
+  createdAt      DateTime   @default(now()) @map("created_at")
+  updatedAt      DateTime   @updatedAt @map("updated_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  brand        Brand        @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  lead         Lead?        @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  assignedTo   User?        @relation("TaskAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  createdBy    User?        @relation("TaskCreator", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, status, dueAt])
+  @@index([assignedToId, status])
+  @@index([leadId])
+  @@map("tasks")
+}
+
+/// In-app notifications (hot leads, assignments, follow-ups due).
+model Notification {
+  id             String    @id @default(cuid())
+  organizationId String    @map("organization_id")
+  userId         String    @map("user_id")
+  type           String
+  title          String
+  body           String?
+  href           String?
+  entityType     String?   @map("entity_type")
+  entityId       String?   @map("entity_id")
+  readAt         DateTime? @map("read_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt, createdAt])
+  @@index([organizationId])
+  @@map("notifications")
+}
+
+// ───────────────────────────── Advertising ─────────────────────────────
+
+model Campaign {
+  id             String         @id @default(cuid())
+  organizationId String         @map("organization_id")
+  brandId        String         @map("brand_id")
+  adAccountId    String         @map("ad_account_id")
+  externalId     String         @map("external_id")
+  name           String
+  objective      String
+  status         CampaignStatus @default(DRAFT)
+  dailyBudget    Decimal?       @map("daily_budget") @db.Decimal(12, 2)
+  lifetimeBudget Decimal?       @map("lifetime_budget") @db.Decimal(12, 2)
+  /// User-defined hard cap. AI recommendations may never exceed it.
+  budgetLimit    Decimal?       @map("budget_limit") @db.Decimal(12, 2)
+  currency       String         @default("PKR")
+  startDate      DateTime?      @map("start_date")
+  endDate        DateTime?      @map("end_date")
+  isMock         Boolean        @default(false) @map("is_mock")
+  lastSyncedAt   DateTime?      @map("last_synced_at")
+  /// The connected ad account this campaign belongs to (`ad_account_id` keeps Meta's act_ id).
+  adAccountRefId String?        @map("ad_account_ref_id")
+  /// Draft ad copy and creative suggestions saved with the campaign.
+  adCopy         Json?          @map("ad_copy")
+  /// Latest rules-based analysis: findings and recommendations.
+  analysis       Json?
+  analyzedAt     DateTime?      @map("analyzed_at")
+  /// 0-100 health score from the analysis.
+  healthScore    Int?           @map("health_score")
+  createdById    String?        @map("created_by_id")
+  createdAt      DateTime       @default(now()) @map("created_at")
+  updatedAt      DateTime       @updatedAt @map("updated_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  brand        Brand        @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  adAccount    AdAccount?   @relation(fields: [adAccountRefId], references: [id], onDelete: SetNull)
+  metrics      AdMetric[]
+
+  @@unique([organizationId, externalId])
+  @@index([organizationId, brandId, status])
+  @@index([adAccountRefId])
+  @@map("campaigns")
+}
+
+/// A Meta ad account connected for analytics and (approved) budget changes.
+model AdAccount {
+  id                   String           @id @default(cuid())
+  organizationId       String           @map("organization_id")
+  brandId              String           @map("brand_id")
+  /// Meta's id, e.g. act_1234567890.
+  externalId           String           @map("external_id")
+  name                 String
+  currency             String           @default("PKR")
+  timezone             String?
+  /// Meta account_status (1 = active, 2 = disabled, 3 = unsettled, ...).
+  accountStatus        Int              @default(1) @map("account_status")
+  status               ConnectionStatus @default(CONNECTED)
+  tokenStatus          TokenStatus      @default(MISSING) @map("token_status")
+  /// AES-256-GCM encrypted user token with ads_read (and ads_management if granted).
+  accessTokenEncrypted String?          @map("access_token_encrypted")
+  tokenExpiresAt       DateTime?        @map("token_expires_at")
+  scopes               String[]         @default([])
+  isMock               Boolean          @default(false) @map("is_mock")
+  lastSyncedAt         DateTime?        @map("last_synced_at")
+  lastError            String?          @map("last_error")
+  createdAt            DateTime         @default(now()) @map("created_at")
+  updatedAt            DateTime         @updatedAt @map("updated_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  brand        Brand        @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  campaigns    Campaign[]
+
+  @@unique([organizationId, externalId])
+  @@index([organizationId, brandId])
+  @@map("ad_accounts")
+}
+
+model AdMetric {
+  id             String   @id @default(cuid())
+  organizationId String   @map("organization_id")
+  campaignId     String   @map("campaign_id")
+  date           DateTime @db.Date
+  spend          Decimal  @default(0) @db.Decimal(12, 2)
+  impressions    Int      @default(0)
+  reach          Int      @default(0)
+  clicks         Int      @default(0)
+  leads          Int      @default(0)
+  conversions    Int      @default(0)
+  isMock         Boolean  @default(false) @map("is_mock")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  campaign     Campaign     @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@unique([campaignId, date])
+  @@index([organizationId, date])
+  @@map("ad_metrics")
+}
+
+// ───────────────────────────── Governance ─────────────────────────────
+
+model Approval {
+  id               String         @id @default(cuid())
+  organizationId   String         @map("organization_id")
+  brandId          String?        @map("brand_id")
+  socialAccountId  String?        @map("social_account_id")
+  requestedById    String?        @map("requested_by_id")
+  decidedById      String?        @map("decided_by_id")
+  type             ApprovalType
+  status           ApprovalStatus @default(PENDING)
+  riskLevel        RiskLevel      @default(MEDIUM) @map("risk_level")
+  title            String
+  summary          String?
+  aiReasoning      String?        @map("ai_reasoning")
+  requestedByAgent String?        @map("requested_by_agent")
+  entityType       String?        @map("entity_type")
+  entityId         String?        @map("entity_id")
+  payload          Json           @default("{}")
+  decisionNote     String?        @map("decision_note")
+  decidedAt        DateTime?      @map("decided_at")
+  executedAt       DateTime?      @map("executed_at")
+  executionError   String?        @map("execution_error")
+  expiresAt        DateTime?      @map("expires_at")
+  /// Set when an approver changed the request (caption, reply text or amount) before deciding
+  editedAt         DateTime?      @map("edited_at")
+  /// Set once approvers were told about the request (in-app; n8n can fan out further)
+  notifiedAt       DateTime?      @map("notified_at")
+  createdAt        DateTime       @default(now()) @map("created_at")
+  updatedAt        DateTime       @updatedAt @map("updated_at")
+
+  organization  Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  brand         Brand?         @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  socialAccount SocialAccount? @relation(fields: [socialAccountId], references: [id], onDelete: SetNull)
+  requestedBy   User?          @relation("ApprovalRequester", fields: [requestedById], references: [id], onDelete: SetNull)
+  decidedBy     User?          @relation("ApprovalDecider", fields: [decidedById], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, status, type])
+  @@index([brandId])
+  @@index([status, expiresAt])
+  @@map("approvals")
+}
+
+model AutomationWorkflow {
+  id             String          @id @default(cuid())
+  organizationId String          @map("organization_id")
+  key            String
+  name           String
+  description    String?
+  trigger        WorkflowTrigger
+  schedule       String?
+  n8nWorkflowId  String?         @map("n8n_workflow_id")
+  isActive       Boolean         @default(true) @map("is_active")
+  lastRunAt      DateTime?       @map("last_run_at")
+  lastStatus     RunStatus?      @map("last_status")
+  createdAt      DateTime        @default(now()) @map("created_at")
+  updatedAt      DateTime        @updatedAt @map("updated_at")
+
+  organization Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  logs         AutomationLog[]
+
+  @@unique([organizationId, key])
+  @@map("automation_workflows")
+}
+
+model AutomationLog {
+  id             String    @id @default(cuid())
+  organizationId String    @map("organization_id")
+  workflowId     String?   @map("workflow_id")
+  event          String
+  status         RunStatus
+  message        String?
+  payload        Json      @default("{}")
+  durationMs     Int?      @map("duration_ms")
+  createdAt      DateTime  @default(now()) @map("created_at")
+
+  organization Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  workflow     AutomationWorkflow? @relation(fields: [workflowId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, createdAt])
+  @@index([workflowId])
+  @@map("automation_logs")
+}
+
+/// AI marketing report for one period (daily, weekly, monthly), for the whole
+/// workspace or one brand. Regenerating the same window replaces it.
+model MarketingReport {
+  id             String       @id @default(cuid())
+  organizationId String       @map("organization_id")
+  brandId        String?      @map("brand_id")
+  /// "all" or the brand id, so the unique key works without NULLs
+  scope          String       @default("all")
+  period         ReportPeriod
+  periodStart    DateTime     @map("period_start")
+  periodEnd      DateTime     @map("period_end")
+  title          String
+  headline       String
+  /// Optional narrative written by the local AI model (Ollama)
+  narrative      String?
+  metrics        Json         @default("{}")
+  highlights     Json         @default("[]")
+  concerns       Json         @default("[]")
+  actions        Json         @default("[]")
+  sections       Json         @default("{}")
+  /// "rules" or "ai"
+  generatedBy    String       @default("rules") @map("generated_by")
+  aiModel        String?      @map("ai_model")
+  /// True when any number in it comes from mock accounts or simulated ads
+  simulated      Boolean      @default(false)
+  /// USER, SCHEDULE or AUTOMATION
+  trigger        String       @default("USER")
+  createdById    String?      @map("created_by_id")
+  createdAt      DateTime     @default(now()) @map("created_at")
+  updatedAt      DateTime     @updatedAt @map("updated_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  brand        Brand?       @relation(fields: [brandId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, scope, period, periodStart])
+  @@index([organizationId, createdAt])
+  @@map("marketing_reports")
+}
+
+model AiAgentSetting {
+  id                  String     @id @default(cuid())
+  organizationId      String     @map("organization_id")
+  brandId             String     @map("brand_id")
+  agentType           AgentType  @map("agent_type")
+  provider            AiProvider @default(OLLAMA)
+  model               String     @default("llama3.2:3b")
+  temperature         Float      @default(0.4)
+  isEnabled           Boolean    @default(true) @map("is_enabled")
+  /// Only routine, high-confidence actions may run without approval.
+  autoExecute         Boolean    @default(false) @map("auto_execute")
+  confidenceThreshold Float      @default(0.85) @map("confidence_threshold")
+  requireApproval     Boolean    @default(true) @map("require_approval")
+  instructions        String?
+  createdAt           DateTime   @default(now()) @map("created_at")
+  updatedAt           DateTime   @updatedAt @map("updated_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  brand        Brand        @relation(fields: [brandId], references: [id], onDelete: Cascade)
+
+  @@unique([brandId, agentType])
+  @@index([organizationId])
+  @@map("ai_agent_settings")
+}
+
+model BrandKnowledge {
+  id             String        @id @default(cuid())
+  organizationId String        @map("organization_id")
+  brandId        String        @map("brand_id")
+  type           KnowledgeType
+  title          String
+  content        String
+  tags           String[]      @default([])
+  isActive       Boolean       @default(true) @map("is_active")
+  createdAt      DateTime      @default(now()) @map("created_at")
+  updatedAt      DateTime      @updatedAt @map("updated_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  brand        Brand        @relation(fields: [brandId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, brandId, type])
+  @@map("brand_knowledge")
+}
+
+model AuditLog {
+  id             String   @id @default(cuid())
+  organizationId String   @map("organization_id")
+  userId         String?  @map("user_id")
+  action         String
+  entityType     String?  @map("entity_type")
+  entityId       String?  @map("entity_id")
+  metadata       Json     @default("{}")
+  ipAddress      String?  @map("ip_address")
+  userAgent      String?  @map("user_agent")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, createdAt])
+  @@index([entityType, entityId])
+  @@map("audit_logs")
+}

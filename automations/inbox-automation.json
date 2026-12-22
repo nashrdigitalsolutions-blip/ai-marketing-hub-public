@@ -1,0 +1,165 @@
+{
+  "name": "AI Marketing Hub · Instagram & Facebook Inbox Automation",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Instagram & Facebook Inbox Automation\nEvery 2 minutes: lets the Support agent finish customer messages that the Meta webhook delivered but did not complete. Auto-replies only inside Meta's 24-hour window and above the confidence threshold; everything else goes to the Approval Center or a person.\n\n**Setup:** the n8n container needs `AIMH_API_BASE_URL` (e.g. http://host.docker.internal:3000/api/v1) and `AIMH_API_KEY` (= `AUTOMATION_API_KEY` from the app's .env). No database credentials or Meta tokens are used here: the app does the work and keeps every safety rule. Turning the workflow off in the app's Automations page makes runs skip.",
+        "height": 300,
+        "width": 460
+      },
+      "id": "ebf65c72-0ad8-5a25-b216-2544eed30298",
+      "name": "About this workflow",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        -280
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 2
+            }
+          ]
+        }
+      },
+      "id": "2ad04777-0734-52f3-bbf9-7e80c0070716",
+      "name": "Every 2 minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.AIMH_API_BASE_URL }}/automation/workflows/inbox-automation/run",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.AIMH_API_KEY }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 90000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{}"
+      },
+      "id": "0ba4c057-79fe-5a32-898e-d820adec3535",
+      "name": "Run in AI Marketing Hub",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        60
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "2b995c07-f368-55e6-b8cd-54811ccd3e25",
+              "leftValue": "={{ $json.failed }}",
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              },
+              "rightValue": 0
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "1000d86c-8f58-509f-9f6f-d1c2d360d7cf",
+      "name": "Any workspace failed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        480,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "errorMessage": "={{ 'inbox-automation: ' + $json.failed + ' workspace(s) failed. See Automations → Run history in the app.' }}"
+      },
+      "id": "f3bc7ae2-8bc3-5505-90f1-39491458f589",
+      "name": "Mark execution as failed",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        720,
+        -20
+      ]
+    }
+  ],
+  "connections": {
+    "Every 2 minutes": {
+      "main": [
+        [
+          {
+            "node": "Run in AI Marketing Hub",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run in AI Marketing Hub": {
+      "main": [
+        [
+          {
+            "node": "Any workspace failed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Any workspace failed?": {
+      "main": [
+        [
+          {
+            "node": "Mark execution as failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "timezone": "Asia/Karachi"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "aimhWorkflowKey": "inbox-automation"
+  },
+  "tags": [],
+  "versionId": "d7253abf-4f09-5767-8486-dfd703d93a61"
+}

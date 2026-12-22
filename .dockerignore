@@ -1,0 +1,17 @@
+# Never send secrets, local data or build output into the image.
+.env
+.env.*
+!.env.example
+**/node_modules
+**/.next
+.git
+.vercel
+backups
+uploads
+coverage
+playwright-report
+test-results
+e2e/.auth
+docs/screenshots
+*.zip
+*.log

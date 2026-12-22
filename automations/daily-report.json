@@ -1,0 +1,300 @@
+{
+  "name": "AI Marketing Hub · Daily Marketing Report",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Daily Marketing Report\nEvery morning at 08:00: the Analytics agent writes yesterday's report (numbers from your data, optional local-AI summary that may not add numbers). Then the latest report of each workspace is fetched and can be emailed.\n\n**Setup:** the n8n container needs `AIMH_API_BASE_URL` (e.g. http://host.docker.internal:3000/api/v1) and `AIMH_API_KEY` (= `AUTOMATION_API_KEY` from the app's .env). No database credentials or Meta tokens are used here: the app does the work and keeps every safety rule. Turning the workflow off in the app's Automations page makes runs skip.",
+        "height": 300,
+        "width": 460
+      },
+      "id": "47e645cc-b73a-5a3c-b0a7-1f3448ccedba",
+      "name": "About this workflow",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        -280
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 8 * * *"
+            }
+          ]
+        }
+      },
+      "id": "1a96a4ec-3e27-5fff-a1d9-3cbb2271fb50",
+      "name": "Daily at 08:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.AIMH_API_BASE_URL }}/automation/workflows/daily-report/run",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.AIMH_API_KEY }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 90000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{}"
+      },
+      "id": "7202ba11-061c-5c47-9ff9-a62c6655befe",
+      "name": "Run in AI Marketing Hub",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        60
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "b9252296-45fe-5244-a639-9c55d676ccb2",
+              "leftValue": "={{ $json.failed }}",
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              },
+              "rightValue": 0
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "f58bd3f7-194e-59cb-9be9-2a85b9648e08",
+      "name": "Any workspace failed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        480,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "errorMessage": "={{ 'daily-report: ' + $json.failed + ' workspace(s) failed. See Automations → Run history in the app.' }}"
+      },
+      "id": "70441577-3e6f-5631-a38d-60df59683eea",
+      "name": "Mark execution as failed",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        720,
+        -20
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.AIMH_API_BASE_URL }}/automation/reports/latest",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.AIMH_API_KEY }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 90000
+        }
+      },
+      "id": "46412b51-01c3-5035-b9f4-1769ca36535a",
+      "name": "Get latest reports",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        160
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "reports",
+        "options": {}
+      },
+      "id": "03967b2d-52ce-5d75-9a8f-a0af2c477ff9",
+      "name": "One item per workspace",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        960,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $env.AIMH_NOTIFY_FROM || 'marketing-hub@localhost' }}",
+        "toEmail": "={{ $env.AIMH_NOTIFY_TO || 'team@example.com' }}",
+        "subject": "={{ ($json.simulated ? '[Simulated data] ' : '') + $json.title + ' — ' + $json.workspace }}",
+        "emailFormat": "text",
+        "text": "={{ $json.headline }}\n\n{{ $json.narrative || '' }}\n\nHighlights:\n{{ ($json.highlights || []).map(h => '• ' + h).join('\\n') || '• none' }}\n\nConcerns:\n{{ ($json.concerns || []).map(h => '• ' + h).join('\\n') || '• none' }}\n\nRecommended actions:\n{{ ($json.actions || []).map(h => '• ' + h).join('\\n') }}\n\nOpen the report: {{ $json.url }}",
+        "options": {}
+      },
+      "id": "35258684-e74f-5734-9a08-59811e0b1a26",
+      "name": "Email the report",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1200,
+        160
+      ],
+      "disabled": true,
+      "notes": "Disabled until you add SMTP credentials (any free SMTP works). Enable the node, pick the credential, and set AIMH_NOTIFY_TO / AIMH_NOTIFY_FROM if you like."
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.AIMH_API_BASE_URL }}/automation/logs",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.AIMH_API_KEY }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 90000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ workflowKey: 'daily-report', organizationId: $('One item per workspace').item.json.organizationId, status: 'SUCCESS', message: 'Report emailed by n8n: ' + $('One item per workspace').item.json.title }) }}"
+      },
+      "id": "d85c6100-5356-5e6a-b073-b6ab4bb27e0e",
+      "name": "Record delivery",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1440,
+        160
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 5000
+    }
+  ],
+  "connections": {
+    "Daily at 08:00": {
+      "main": [
+        [
+          {
+            "node": "Run in AI Marketing Hub",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run in AI Marketing Hub": {
+      "main": [
+        [
+          {
+            "node": "Any workspace failed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Any workspace failed?": {
+      "main": [
+        [
+          {
+            "node": "Mark execution as failed",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Get latest reports",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get latest reports": {
+      "main": [
+        [
+          {
+            "node": "One item per workspace",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "One item per workspace": {
+      "main": [
+        [
+          {
+            "node": "Email the report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email the report": {
+      "main": [
+        [
+          {
+            "node": "Record delivery",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "timezone": "Asia/Karachi"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "aimhWorkflowKey": "daily-report"
+  },
+  "tags": [],
+  "versionId": "2d4fe906-6000-5253-bfae-a9f4094071d7"
+}

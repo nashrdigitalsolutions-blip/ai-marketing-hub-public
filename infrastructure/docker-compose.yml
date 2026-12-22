@@ -1,0 +1,117 @@
+# AI Marketing Hub — local infrastructure (all free, self-hosted)
+#
+#   docker compose -f infrastructure/docker-compose.yml up -d                 # PostgreSQL + n8n
+#   docker compose -f infrastructure/docker-compose.yml --profile ollama up -d  # + Ollama in Docker
+#   docker compose --env-file .env -f infrastructure/docker-compose.yml --profile app up -d --build
+#                                                            # + the app and worker in Docker
+#
+# On Windows we recommend installing Ollama natively (https://ollama.com) for
+# GPU acceleration; use the `ollama` profile only if you prefer Docker.
+
+name: ai-marketing-hub
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ai_marketing_hub
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d ai_marketing_hub"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  n8n:
+    image: n8nio/n8n:latest
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5678:5678"
+    environment:
+      N8N_HOST: localhost
+      N8N_PORT: 5678
+      N8N_PROTOCOL: http
+      GENERIC_TIMEZONE: ${TZ:-Asia/Karachi}
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_PERSONALIZATION_ENABLED: "false"
+      N8N_SECURE_COOKIE: "false"
+      # Change this before storing real credentials in n8n.
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:-change-me-to-a-long-random-string}
+      # Workflows call the platform API on the host machine with the shared automation key.
+      # Start with `docker compose --env-file .env -f infrastructure/docker-compose.yml up -d`
+      # so AUTOMATION_API_KEY is read from the project's .env (only this one value is passed in).
+      AIMH_API_BASE_URL: ${AIMH_API_BASE_URL:-http://host.docker.internal:3000/api/v1}
+      AIMH_API_KEY: ${AUTOMATION_API_KEY:-}
+      # The imported workflows read the two variables above via $env.
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - n8n-data:/home/node/.n8n
+      - ../automations:/workflows:ro
+
+  ollama:
+    image: ollama/ollama:latest
+    profiles: ["ollama"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:11434:11434"
+    volumes:
+      - ollama-data:/root/.ollama
+
+  # ---- The platform itself (profile "app"): one image, three roles ----------
+  migrate:
+    profiles: ["app"]
+    build: { context: .., dockerfile: Dockerfile }
+    image: ai-marketing-hub:local
+    env_file:
+      - path: ../.env
+        required: false
+    environment: &app-env
+      NODE_ENV: production
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:-postgres}@postgres:5432/ai_marketing_hub?schema=public
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL_DOCKER:-http://host.docker.internal:11434}
+    command: ["npm", "run", "db:deploy"]
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  app:
+    profiles: ["app"]
+    image: ai-marketing-hub:local
+    restart: unless-stopped
+    env_file:
+      - path: ../.env
+        required: false
+    environment: *app-env
+    ports:
+      - "127.0.0.1:3000:3000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  worker:
+    profiles: ["app"]
+    image: ai-marketing-hub:local
+    restart: unless-stopped
+    env_file:
+      - path: ../.env
+        required: false
+    environment: *app-env
+    command: ["npm", "run", "worker"]
+    healthcheck: { disable: true }
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+volumes:
+  postgres-data:
+  n8n-data:
+  ollama-data:
